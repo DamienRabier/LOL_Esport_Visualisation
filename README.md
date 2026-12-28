@@ -1,18 +1,20 @@
 # 🎮 LoL Esport — Debrief & Scouting
 
 Pull League of Legends esports data from the [Leaguepedia](https://lol.fandom.com)
-Cargo API, store it in PostgreSQL, and explore it in an interactive Streamlit
-dashboard built for **post-game debriefs** and **opponent scouting**.
+Cargo API (plus [Oracle's Elixir](https://oracleselixir.com) advanced stats),
+store it in PostgreSQL, and explore it in an interactive **React** web app built
+for **post-game debriefs** and **opponent scouting**.
 
 ```
-Leaguepedia Cargo API ─► pandas ─► PostgreSQL ─► FastAPI  ─►  React SPA
-       (src/api)                     (src/db)   (backend/)    (frontend/)
-                    orchestrated by src/etl/run.py
+Leaguepedia Cargo API ─┐
+                       ├─► pandas ─► PostgreSQL ─► FastAPI ─► React SPA
+Oracle's Elixir CSVs ──┘            (src/db)      (backend/)  (frontend/)
+       (src/api, src/oracleselixir)        shared query layer: src/dashboard/
 ```
 
-The app is a **React single-page app** (Vite + Recharts) talking to a **FastAPI**
-backend that wraps the shared Python query layer. A legacy Streamlit version
-(`app.py`) is kept during the migration.
+The app is a **React single-page app** (Vite + Recharts + a three.js landing
+scene) talking to a **FastAPI** backend that wraps a shared Python query layer.
+A legacy Streamlit version (`app.py`) is kept from the earlier iteration.
 
 **Contents:** [Features](#features) · [Quick start](#quick-start) ·
 [First-time setup](#first-time-setup) · [Loading data](#loading-data) ·
@@ -23,16 +25,22 @@ backend that wraps the shared Python query layer. A legacy Streamlit version
 ## Features
 
 - **📊 Overview** — tournament KPIs, most-picked and most-banned champions.
-- **🎮 Games** — pick any game for its full player scoreboard, team objectives,
-  bans and picks.
-- **🛡️ Team scouting** — record, side win-rates, objective control, champion
-  pool and bans.
-- **🧍 Player** — KDA, win rate, champion pool and game log.
+- **🎮 Games** — browse games; open any one for its full player scoreboard,
+  team objectives, bans and picks.
+- **🛡️ Teams** — a win-rate leaderboard, and a per-team scouting page (record,
+  blue/red side win-rates, objective control, champion pool and bans).
+- **🧍 Players** — a leaderboard, and a per-player page (KDA, win rate, champion
+  pool, game log).
 - **🚫 Draft** — pick / ban tables.
-- **➕ In-app ingestion** — load tournaments straight from the sidebar, no
-  command line required (works even on an empty database).
+- **📈 Early-game trends** — Oracle's Elixir gold/xp/cs diffs at 10/15/20/25 min
+  power trend charts and diff bars on the team and player pages.
+- **➕ In-app ingestion** — load tournaments straight from the app, no command
+  line required (works even on an empty database).
+- **🔄 Auto-refresh** — on launch the backend refreshes a set of *tracked
+  leagues* (LCK, LEC, LCS, LTA, LCP, CBLOL, First Stand, MSI, EWC, Worlds…) for
+  the current year, in the background.
 - **Win/loss & ban-rate bars** — champion charts show a green/red win-loss split
-  and a ban-rate bar, with percentages written on each segment.
+  and a ban-rate bar, with percentages on each segment.
 - **Idempotent loads** — natural keys + `ON CONFLICT` upserts, so re-ingesting a
   tournament updates rows instead of duplicating them.
 
@@ -43,12 +51,16 @@ backend that wraps the shared Python query layer. A legacy Streamlit version
 The app has **two processes** — the API and the web frontend. Run each in its
 own terminal from the project root.
 
-**1. Backend (FastAPI)** — must be in a **PowerShell** prompt:
+**1. Backend (FastAPI)** — in a **PowerShell** prompt:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 uvicorn backend.main:app --reload --port 8000
 ```
+
+On launch the backend kicks off a **background refresh of the tracked leagues**
+(current year) and checks Oracle's Elixir freshness. Follow progress at
+`GET /api/refresh/status`; re-trigger anytime with `POST /api/refresh`.
 
 **2. Frontend (React)** — first time, install deps; then start the dev server:
 
@@ -63,8 +75,7 @@ backend on :8000.
 
 - If the database is **empty**, the app opens on a welcome screen with the
   **➕ Add data** panel — load a tournament to unlock the other views.
-- Otherwise, pick a tournament in the **sidebar** and browse Overview, Games,
-  Team scouting, Player and Draft.
+- Otherwise, pick a tournament in the **sidebar** and browse the pages above.
 
 > **Note (PowerShell):** if `Activate.ps1` is blocked by an execution-policy
 > error, run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. And
@@ -87,8 +98,8 @@ streamlit run app.py     # opens http://localhost:8501
 ## First-time setup
 
 This repo was set up with **Python 3.12** (installed to
-`%LOCALAPPDATA%\Programs\Python\Python312`), **PostgreSQL 16** (service
-`postgresql-16`, listening on `localhost:5432`), and **Node.js LTS** (for the
+`%LOCALAPPDATA%\Programs\Python\Python312`), **PostgreSQL 14+** (service
+`postgresql-x64-14`, listening on `localhost:5432`), and **Node.js LTS** (for the
 React frontend). The virtualenv lives in `.venv`. To reproduce from scratch:
 
 **1. Install dependencies**
@@ -108,10 +119,10 @@ copy .env.example .env   # then edit .env and set PGPASSWORD to your postgres pa
 **3. Create the database and tables**
 
 `createdb` / `psql` ship with PostgreSQL but may not be on `PATH`, so the full
-path is shown below.
+path is shown below (adjust the version folder to your install).
 
 ```powershell
-& "C:\Program Files\PostgreSQL\16\bin\createdb.exe" -U postgres lol_esport
+& "C:\Program Files\PostgreSQL\14\bin\createdb.exe" -U postgres lol_esport
 python -m src.etl.run init-db
 ```
 
@@ -121,6 +132,15 @@ python -m src.etl.run init-db
 cd frontend
 npm install
 cd ..
+```
+
+**5. (Optional) Authenticate Oracle's Elixir downloads**
+
+Oracle's Elixir CSVs live in a public Google Drive folder with a strict
+anonymous download quota. For reliable downloads, authorize once:
+
+```powershell
+python -m src.etl.run oe-auth   # one-time Google OAuth consent
 ```
 
 You're ready — jump to [Quick start](#quick-start) to launch the app.
@@ -139,22 +159,34 @@ You're ready — jump to [Quick start](#quick-start) to launch the app.
 
 ## Loading data
 
-### From the dashboard (recommended)
+### Automatic (tracked leagues)
 
-Open the **➕ Add data** page from the sidebar button. You can:
+Every time the backend starts it refreshes the **tracked leagues** for the
+current year in the background — so the major competitions stay current without
+any action. Finished tournaments that are already loaded are skipped. Trigger it
+by hand with `POST /api/refresh`; watch it with `GET /api/refresh/status`. The
+tracked list lives in `src/etl/tracked.py`.
+
+### From the app (recommended for one-offs)
+
+Open the **➕ Add data** page. You can:
 
 - **⚡ Load recent** — fetch the last few years of tournaments in one request,
   then filter by region / year and search for the one you want.
 - **Type the name manually** — enter the exact Leaguepedia name (e.g.
   `MSI 2026`) for very new tournaments.
 
-This is the primary path and works even when the database is empty.
+This works even when the database is empty.
 
-> **Note:** anonymous access to Leaguepedia is rate-limited. To avoid throttling,
+> **⚠️ Leaguepedia credentials.** Anonymous access is heavily rate-limited, so
 > add bot credentials to `.env` (`LEAGUEPEDIA_USERNAME` / `LEAGUEPEDIA_PASSWORD`).
 > Create a bot password at
 > [Special:BotPasswords](https://lol.fandom.com/wiki/Special:BotPasswords);
 > the username must look like `YourFandomName@botlabel`.
+> **Bot passwords expire / can be revoked** — if the refresh fails with
+> *"The supplied credentials could not be authenticated"*, regenerate the bot
+> password and update `.env`. Leaving the fields empty falls back to (slow)
+> anonymous access.
 
 ### From the command line (advanced)
 
@@ -170,7 +202,10 @@ python -m src.etl.run leagues
 python -m src.etl.run current-leagues
 
 # Oracle's Elixir advanced stats for a year (gold/xp/cs diffs at 10/15/20/25, etc.)
-python -m src.etl.run oe 2026
+python -m src.etl.run oe 2026          # add --force to re-download a cached year
+
+# One-time Google OAuth consent for authenticated OE downloads
+python -m src.etl.run oe-auth
 ```
 
 ### Using the client directly (e.g. in a notebook)
@@ -191,39 +226,45 @@ champs  = players.groupby("Champion").size().sort_values(ascending=False)
 | Path | Purpose |
 |------|---------|
 | `config.py` | Loads settings from `.env` (DB credentials, optional Leaguepedia login). |
-| `src/api/leaguepedia.py` | Paginated, parametrized Cargo client. |
+| `src/api/leaguepedia.py` | Paginated, parametrized Cargo client (auto-retries on rate limits). |
 | `src/api/fields.py` | Cargo field lists, declared once. |
 | `src/db/schema.sql` | PostgreSQL schema with natural keys + indexes. |
 | `src/db/connection.py` | Connections + schema bootstrap. |
-| `src/db/loader.py` | Idempotent upserts (re-running won't duplicate rows). |
-| `src/oracleselixir.py` | Oracle's Elixir loader (advanced lane-diff stats). |
-| `src/etl/run.py` | CLI: fetch a tournament/team and load it to the DB. |
-| `src/dashboard/` | Shared query layer + tournament catalog (used by API & Streamlit). |
-| `backend/main.py` | FastAPI app exposing the query layer + ingestion as JSON. |
-| `frontend/` | React + Vite + Recharts single-page app (the main UI). |
-| `app.py` | Legacy Streamlit dashboard (kept during migration). |
+| `src/db/loader.py` | Idempotent, type-aware upserts (re-running won't duplicate rows). |
+| `src/oracleselixir.py` | Oracle's Elixir loader (Drive download via gdown or Google OAuth). |
+| `src/etl/run.py` | CLI: `init-db`, `tournament`, `team`, `leagues`, `current-leagues`, `oe`, `oe-auth`. |
+| `src/etl/tracked.py` | Tracked-league definitions + the auto-refresh routine. |
+| `src/dashboard/queries.py` | Shared SQL query layer (used by the API & Streamlit). |
+| `src/dashboard/oe_queries.py` | Oracle's Elixir early-game queries. |
+| `src/dashboard/catalog.py` | Tournament catalog for autocomplete. |
+| `backend/main.py` | FastAPI app: query layer + ingestion + refresh, exposed as JSON `/api/*`. |
+| `frontend/` | React + Vite + Recharts SPA (the main UI), with a three.js landing scene. |
+| `app.py` | Legacy Streamlit dashboard (kept from the earlier iteration). |
 | `notebooks/` | Analysis / visualization notebooks (debrief, scouting). |
 
 ---
 
 ## Notes
 
-**Filtering key.** The dashboard filters on `overviewpage` (the Leaguepedia page
-id), not the `tournament` display column: Cargo leaves
-`ScoreboardPlayers.tournament` empty, but both tables carry a populated
-`overviewpage`. The UI maps the friendly tournament name to its `overviewpage`.
+**Filtering key.** The app filters on `overviewpage` (the Leaguepedia page id),
+not the `tournament` display column: Cargo leaves `ScoreboardPlayers.tournament`
+empty, but both tables carry a populated `overviewpage`. The UI maps the friendly
+tournament name to its `overviewpage`.
 
 **Oracle's Elixir.** OE publishes one CSV per year in a public Google Drive
 folder, refreshed daily. The loader downloads + caches it under
 `data/oracleselixir/` and loads it into the `oe_match_data` table (reloading a
-year replaces its rows). Google Drive enforces a per-file download quota, so a
-download can transiently fail — retry later, or download the file manually from
-the folder and drop it in `data/oracleselixir/`.
+year replaces its rows). Drive enforces a per-file quota that can transiently
+block anonymous downloads — authorize once with `oe-auth`, retry later, or drop
+the CSV into `data/oracleselixir/` manually.
+
+**Tracked leagues.** The auto-refresh resolves the current-year editions of the
+leagues in `src/etl/tracked.py` via the catalog, skips finished+loaded ones, and
+ingests the rest through the shared idempotent ETL path.
 
 ---
 
 ## Roadmap
 
-- [ ] Analysis layer (`src/analysis/`): champion pools, draft tendencies,
-      side win-rates, objective control — for debrief & scouting.
+- [ ] Deeper debrief analytics (draft tendencies, head-to-head).
 - [ ] More visualization notebooks.
